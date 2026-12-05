@@ -1,0 +1,718 @@
+desc: STFT Parametric FFT Filter (10-Band Table Grid - Anti-Aliased up to 24kHz)
+author: Clean STFT Engine
+version: 4.3
+tags: filter fft stft parametric multiband anti-aliased phase table grid presets
+
+// ============================================================================
+// SLIDER DECLARATIONS (PRESET DROPDOWN + FFT + POLARITY + 10 BANDS)
+// ============================================================================
+slider1:preset_idx=0<0,10,1{0: User / Manual Setting,1: Default Clean Multi-Notch,2: Vocal Clarity & Mud Tamer,3: 50/60Hz Mains Hum + Harmonics,4: Sub & Air Split Pass (Modern EQ),5: Telephone / Narrow Lo-Fi Voice,6: Acoustic Guitar Anti-Resonance,7: Phase-Split Spatial Decorrelator,8: Cymbal / Top-End De-Harsh,9: 10-Band Graphic Pass Array,10: 10-Band Surgical Multi-Notch Array}>Preset Library
+slider2:fft_size_idx=2<0,6,1{256 (Ultra Fast / Low Latency),512 (Fast),1024 (Balanced),2048 (Standard),4096 (High Res),8192 (Surgical),16384 (Ultra Surgical)}>FFT Window Size
+slider3:invert_alt=0<0,1,1{Disabled (Normal Polarity),Enabled (180° Invert Odd Bands)}>Alt Band Polarity
+
+// Band 1
+slider4:b1_en=1<0,1,1{Disabled,Enabled}>Band 1 Active
+slider5:b1_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 1 Mode
+slider6:b1_lo=100<10,24000,1>Band 1 Low (Hz)
+slider7:b1_hi=250<10,24000,1>Band 1 High (Hz)
+
+// Band 2
+slider8:b2_en=1<0,1,1{Disabled,Enabled}>Band 2 Active
+slider9:b2_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 2 Mode
+slider10:b2_lo=1000<10,24000,1>Band 2 Low (Hz)
+slider11:b2_hi=2000<10,24000,1>Band 2 High (Hz)
+
+// Band 3
+slider12:b3_en=0<0,1,1{Disabled,Enabled}>Band 3 Active
+slider13:b3_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 3 Mode
+slider14:b3_lo=3000<10,24000,1>Band 3 Low (Hz)
+slider15:b3_hi=4000<10,24000,1>Band 3 High (Hz)
+
+// Band 4
+slider16:b4_en=0<0,1,1{Disabled,Enabled}>Band 4 Active
+slider17:b4_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 4 Mode
+slider18:b4_lo=5000<10,24000,1>Band 4 Low (Hz)
+slider19:b4_hi=6000<10,24000,1>Band 4 High (Hz)
+
+// Band 5
+slider20:b5_en=0<0,1,1{Disabled,Enabled}>Band 5 Active
+slider21:b5_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 5 Mode
+slider22:b5_lo=7000<10,24000,1>Band 5 Low (Hz)
+slider23:b5_hi=8500<10,24000,1>Band 5 High (Hz)
+
+// Band 6
+slider24:b6_en=0<0,1,1{Disabled,Enabled}>Band 6 Active
+slider25:b6_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 6 Mode
+slider26:b6_lo=9000<10,24000,1>Band 6 Low (Hz)
+slider27:b6_hi=11000<10,24000,1>Band 6 High (Hz)
+
+// Band 7
+slider28:b7_en=0<0,1,1{Disabled,Enabled}>Band 7 Active
+slider29:b7_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 7 Mode
+slider30:b7_lo=12000<10,24000,1>Band 7 Low (Hz)
+slider31:b7_hi=14000<10,24000,1>Band 7 High (Hz)
+
+// Band 8
+slider32:b8_en=0<0,1,1{Disabled,Enabled}>Band 8 Active
+slider33:b8_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 8 Mode
+slider34:b8_lo=15000<10,24000,1>Band 8 Low (Hz)
+slider35:b8_hi=17000<10,24000,1>Band 8 High (Hz)
+
+// Band 9
+slider36:b9_en=0<0,1,1{Disabled,Enabled}>Band 9 Active
+slider37:b9_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 9 Mode
+slider38:b9_lo=18000<10,24000,1>Band 9 Low (Hz)
+slider39:b9_hi=20000<10,24000,1>Band 9 High (Hz)
+
+// Band 10
+slider40:b10_en=0<0,1,1{Disabled,Enabled}>Band 10 Active
+slider41:b10_mode=0<0,1,1{Filter Out (Notch),Filter In (Band-Pass)}>Band 10 Mode
+slider42:b10_lo=21000<10,24000,1>Band 10 Low (Hz)
+slider43:b10_hi=24000<10,24000,1>Band 10 High (Hz)
+
+@init
+freembuf(120000);
+
+buf_in_L   = 0;
+buf_out_L  = 16384;
+buf_fft    = 32768;
+buf_in_R   = 49152;
+buf_out_R  = 65536;
+buf_win    = 81920;
+buf_mask   = 98304;
+
+band_en    = 107000;
+band_mode  = 107020;
+band_lo    = 107040;
+band_hi    = 107060;
+clean_lo   = 107080;
+clean_hi   = 107100;
+
+last_fft_size_idx = -1;
+last_preset_idx   = -1;
+last_mouse_cap    = 0;
+pos               = 0;
+drag_band         = -1;
+drag_field        = 0;
+drag_start_x      = 0;
+drag_start_val    = 0;
+
+function sync_sliders() (
+  band_en[0] = b1_en; band_mode[0] = b1_mode; band_lo[0] = b1_lo; band_hi[0] = b1_hi;
+  band_en[1] = b2_en; band_mode[1] = b2_mode; band_lo[1] = b2_lo; band_hi[1] = b2_hi;
+  band_en[2] = b3_en; band_mode[2] = b3_mode; band_lo[2] = b3_lo; band_hi[2] = b3_hi;
+  band_en[3] = b4_en; band_mode[3] = b4_mode; band_lo[3] = b4_lo; band_hi[3] = b4_hi;
+  band_en[4] = b5_en; band_mode[4] = b5_mode; band_lo[4] = b5_lo; band_hi[4] = b5_hi;
+  band_en[5] = b6_en; band_mode[5] = b6_mode; band_lo[5] = b6_lo; band_hi[5] = b6_hi;
+  band_en[6] = b7_en; band_mode[6] = b7_mode; band_lo[6] = b7_lo; band_hi[6] = b7_hi;
+  band_en[7] = b8_en; band_mode[7] = b8_mode; band_lo[7] = b8_lo; band_hi[7] = b8_hi;
+  band_en[8] = b9_en; band_mode[8] = b9_mode; band_lo[8] = b9_lo; band_hi[8] = b9_hi;
+  band_en[9] = b10_en; band_mode[9] = b10_mode; band_lo[9] = b10_lo; band_hi[9] = b10_hi;
+
+  max_f = min(24000, srate * 0.5);
+  num_active_pass = 0;
+  num_active_notch = 0;
+  active_bands = 0;
+
+  bi = 0;
+  loop(10,
+    band_en[bi] ? (
+      f1 = min(band_lo[bi], band_hi[bi]);
+      f2 = max(band_lo[bi], band_hi[bi]);
+      clean_lo[bi] = max(10, min(max_f - 1, f1));
+      clean_hi[bi] = max(clean_lo[bi] + 1, min(max_f, f2));
+      band_mode[bi] == 1 ? num_active_pass += 1 : num_active_notch += 1;
+      active_bands += 1;
+    ) : (
+      clean_lo[bi] = 0;
+      clean_hi[bi] = 0;
+    );
+    bi += 1;
+  );
+);
+
+function set_band(idx, en, mode, lo, hi) (
+  s = 4 + idx * 4;
+  slider(s)   = en;   slider_automate(slider(s));
+  slider(s+1) = mode; slider_automate(slider(s+1));
+  slider(s+2) = lo;   slider_automate(slider(s+2));
+  slider(s+3) = hi;   slider_automate(slider(s+3));
+);
+
+function apply_preset_10band(p) (
+  p == 1 ? ( // 1: Default Clean Multi-Notch
+    slider2 = 2; slider_automate(slider2); // FFT 1024
+    slider3 = 0; slider_automate(slider3); // Polarity Normal
+    set_band(0, 1, 0, 100, 250);
+    set_band(1, 1, 0, 1000, 2000);
+    set_band(2, 0, 0, 3000, 4000); set_band(3, 0, 0, 5000, 6000);
+    set_band(4, 0, 0, 7000, 8500); set_band(5, 0, 0, 9000, 11000);
+    set_band(6, 0, 0, 12000, 14000); set_band(7, 0, 0, 15000, 17000);
+    set_band(8, 0, 0, 18000, 20000); set_band(9, 0, 0, 21000, 24000);
+  ) : p == 2 ? ( // 2: Vocal Clarity & Mud Tamer
+    slider2 = 3; slider_automate(slider2); // FFT 2048
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 0, 200, 350);   // Mud cut
+    set_band(1, 1, 0, 500, 750);   // Boxy cut
+    set_band(2, 1, 0, 2800, 3400); // Harsh nasal cut
+    set_band(3, 1, 0, 6500, 8500); // Sibilance notch
+    set_band(4, 0, 0, 9000, 11000); set_band(5, 0, 0, 12000, 14000);
+    set_band(6, 0, 0, 15000, 17000); set_band(7, 0, 0, 18000, 20000);
+    set_band(8, 0, 0, 20000, 22000); set_band(9, 0, 0, 22000, 24000);
+  ) : p == 3 ? ( // 3: 50/60Hz Mains Hum + Harmonics
+    slider2 = 5; slider_automate(slider2); // FFT 8192 (Surgical)
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 0, 48, 52);     set_band(1, 1, 0, 98, 102);
+    set_band(2, 1, 0, 148, 152);   set_band(3, 1, 0, 198, 202);
+    set_band(4, 1, 0, 248, 252);   set_band(5, 1, 0, 298, 302);
+    set_band(6, 0, 0, 350, 450);   set_band(7, 0, 0, 500, 700);
+    set_band(8, 0, 0, 1000, 2000); set_band(9, 0, 0, 3000, 4000);
+  ) : p == 4 ? ( // 4: Sub & Air Split Pass (Modern EQ)
+    slider2 = 3; slider_automate(slider2);
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 1, 30, 95);      // Deep clean sub
+    set_band(1, 1, 1, 8500, 22000); // Ultra silky air
+    set_band(2, 0, 0, 300, 500);    set_band(3, 0, 0, 1000, 2000);
+    set_band(4, 0, 0, 3000, 4000);  set_band(5, 0, 0, 5000, 6000);
+    set_band(6, 0, 0, 7000, 8000);  set_band(7, 0, 0, 9000, 10000);
+    set_band(8, 0, 0, 11000, 12000);set_band(9, 0, 0, 13000, 14000);
+  ) : p == 5 ? ( // 5: Telephone / Narrow Lo-Fi Voice
+    slider2 = 1; slider_automate(slider2); // FFT 512
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 1, 450, 3200);   // Band-Pass Telephone
+    set_band(1, 0, 0, 100, 200);    set_band(2, 0, 0, 500, 1000);
+    set_band(3, 0, 0, 1500, 2500);  set_band(4, 0, 0, 3000, 4000);
+    set_band(5, 0, 0, 5000, 6000);  set_band(6, 0, 0, 7000, 8000);
+    set_band(7, 0, 0, 9000, 10000); set_band(8, 0, 0, 12000, 14000);
+    set_band(9, 0, 0, 16000, 20000);
+  ) : p == 6 ? ( // 6: Acoustic Guitar Anti-Resonance
+    slider2 = 3; slider_automate(slider2);
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 0, 105, 135);   // Boom
+    set_band(1, 1, 0, 195, 235);   // Body boxiness
+    set_band(2, 1, 0, 430, 490);   // Wood hollow
+    set_band(3, 1, 0, 2400, 2800); // Pick harshness
+    set_band(4, 0, 0, 3000, 4000); set_band(5, 0, 0, 5000, 6000);
+    set_band(6, 0, 0, 7000, 8000); set_band(7, 0, 0, 9000, 11000);
+    set_band(8, 0, 0, 12000, 14000); set_band(9, 0, 0, 16000, 20000);
+  ) : p == 7 ? ( // 7: Phase-Split Spatial Decorrelator
+    slider2 = 3; slider_automate(slider2);
+    slider3 = 1; slider_automate(slider3); // 180° Invert ON
+    set_band(0, 1, 1, 80, 250);
+    set_band(1, 1, 1, 450, 1100);
+    set_band(2, 1, 1, 1800, 3200);
+    set_band(3, 1, 1, 4500, 7500);
+    set_band(4, 1, 1, 9500, 13500);
+    set_band(5, 1, 1, 15000, 22000);
+    set_band(6, 0, 0, 1000, 2000); set_band(7, 0, 0, 3000, 4000);
+    set_band(8, 0, 0, 5000, 6000); set_band(9, 0, 0, 7000, 8000);
+  ) : p == 8 ? ( // 8: Cymbal / Top-End De-Harsh
+    slider2 = 4; slider_automate(slider2); // FFT 4096 (High Res)
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 0, 3100, 3500);
+    set_band(1, 1, 0, 4600, 5200);
+    set_band(2, 1, 0, 6800, 7600);
+    set_band(3, 1, 0, 9200, 10200);
+    set_band(4, 0, 0, 11000, 13000); set_band(5, 0, 0, 14000, 16000);
+    set_band(6, 0, 0, 17000, 19000); set_band(7, 0, 0, 20000, 21000);
+    set_band(8, 0, 0, 21500, 22500); set_band(9, 0, 0, 23000, 24000);
+  ) : p == 9 ? ( // 9: 10-Band Graphic Pass Array
+    slider2 = 3; slider_automate(slider2);
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 1, 30, 80);      set_band(1, 1, 1, 120, 220);
+    set_band(2, 1, 1, 300, 500);    set_band(3, 1, 1, 700, 1100);
+    set_band(4, 1, 1, 1400, 2200);  set_band(5, 1, 1, 2800, 4200);
+    set_band(6, 1, 1, 5200, 7200);  set_band(7, 1, 1, 8500, 11500);
+    set_band(8, 1, 1, 13000, 16500);set_band(9, 1, 1, 18000, 23000);
+  ) : p == 10 ? ( // 10: 10-Band Surgical Multi-Notch Array
+    slider2 = 4; slider_automate(slider2);
+    slider3 = 0; slider_automate(slider3);
+    set_band(0, 1, 0, 60, 80);      set_band(1, 1, 0, 150, 180);
+    set_band(2, 1, 0, 350, 400);    set_band(3, 1, 0, 750, 850);
+    set_band(4, 1, 0, 1500, 1700);  set_band(5, 1, 0, 3000, 3300);
+    set_band(6, 1, 0, 5500, 6000);  set_band(7, 1, 0, 8800, 9600);
+    set_band(8, 1, 0, 13000, 14000);set_band(9, 1, 0, 18000, 19500);
+  );
+  sync_sliders();
+);
+
+function update_window() local(i) (
+  fft_size_idx == 0 ? N = 256 :
+  fft_size_idx == 1 ? N = 512 :
+  fft_size_idx == 2 ? N = 1024 :
+  fft_size_idx == 3 ? N = 2048 :
+  fft_size_idx == 4 ? N = 4096 :
+  fft_size_idx == 5 ? N = 8192 :
+  N = 16384;
+
+  hop = N / 4;
+  scale_factor = (4.0 / 3.0) / N;
+
+  i = 0;
+  loop(N,
+    buf_win[i] = 0.5 * (1.0 - cos((2.0 * $pi * i) / N));
+    i += 1;
+  );
+
+  memset(buf_in_L,  0, 16384);
+  memset(buf_out_L, 0, 16384);
+  memset(buf_fft,   0, 16384);
+  memset(buf_in_R,  0, 16384);
+  memset(buf_out_R, 0, 16384);
+  memset(buf_mask,  0, 8193);
+  pos = 0;
+
+  pdc_delay  = N - hop;
+  pdc_bot_ch = 0;
+  pdc_top_ch = 2;
+);
+
+update_window();
+sync_sliders();
+
+@slider
+preset_idx != last_preset_idx ? (
+  last_preset_idx = preset_idx;
+  preset_idx > 0 ? apply_preset_10band(preset_idx);
+);
+
+fft_size_idx != last_fft_size_idx ? (
+  last_fft_size_idx = fft_size_idx;
+  update_window();
+);
+sync_sliders();
+
+@block
+sync_sliders();
+
+@sample
+buf_in_L[N - hop + pos] = spl0;
+buf_in_R[N - hop + pos] = spl1;
+
+spl0 = buf_out_L[pos];
+spl1 = buf_out_R[pos];
+
+pos += 1;
+
+pos >= hop ? (
+  pos = 0;
+  half_N = N / 2;
+  bin_w  = srate / N;
+  half_bin = bin_w * 0.5;
+
+  k = 0;
+  loop(half_N + 1,
+    k == 0 ? (
+      b_low  = 0.0;
+      b_high = half_bin;
+      bw     = half_bin;
+    ) : k == half_N ? (
+      b_low  = srate * 0.5 - half_bin;
+      b_high = srate * 0.5;
+      bw     = half_bin;
+    ) : (
+      b_low  = k * bin_w - half_bin;
+      b_high = k * bin_w + half_bin;
+      bw     = bin_w;
+    );
+    inv_bw = 1.0 / bw;
+
+    pass_even  = 0.0;
+    pass_odd   = 0.0;
+    cov_notch  = 0.0;
+    notches_below = 0;
+
+    bi = 0;
+    loop(10,
+      band_en[bi] ? (
+        f_lo = clean_lo[bi];
+        f_hi = clean_hi[bi];
+
+        (b_high >= f_lo && b_low <= f_hi) ? (
+          o_start = max(b_low, f_lo);
+          o_end   = min(b_high, f_hi);
+          o_len   = max(0.0, o_end - o_start);
+
+          o_len > 0 ? (
+            frac = o_len * inv_bw;
+            is_odd = (bi & 1) && invert_alt;
+
+            band_mode[bi] == 1 ? (
+              is_odd ? pass_odd += frac : pass_even += frac;
+            ) : (
+              cov_notch += frac;
+            );
+          );
+        );
+
+        (band_mode[bi] == 0 && b_low >= f_hi) ? (
+          notches_below += 1;
+        );
+      );
+      bi += 1;
+    );
+
+    cov_notch = min(1.0, cov_notch);
+    pass_even = min(1.0, pass_even);
+    pass_odd  = min(1.0, pass_odd);
+
+    num_active_pass > 0 ? (
+      t_pass = invert_alt ? (pass_even - pass_odd) : min(1.0, pass_even + pass_odd);
+      bin_scale = t_pass * (1.0 - cov_notch);
+    ) : (
+      num_active_notch > 0 ? (
+        gap_sign = (invert_alt && (notches_below & 1)) ? -1.0 : 1.0;
+        bin_scale = (1.0 - cov_notch) * gap_sign;
+      ) : (
+        bin_scale = 1.0;
+      );
+    );
+
+    buf_mask[k] = bin_scale;
+    k += 1;
+  );
+
+  ch = 0;
+  loop(2,
+    in_ptr  = ch == 0 ? buf_in_L  : buf_in_R;
+    out_ptr = ch == 0 ? buf_out_L : buf_out_R;
+
+    memcpy(out_ptr, out_ptr + hop, N - hop);
+    memset(out_ptr + N - hop, 0, hop);
+
+    i = 0;
+    loop(N,
+      buf_fft[i] = in_ptr[i] * buf_win[i];
+      i += 1;
+    );
+
+    fft_real(buf_fft, N);
+    fft_permute(buf_fft, half_N);
+
+    k = 0;
+    loop(half_N + 1,
+      bin_scale = buf_mask[k];
+
+      k == 0 ? (
+        buf_fft[0] *= bin_scale;
+      ) : k == half_N ? (
+        buf_fft[1] *= bin_scale;
+      ) : (
+        buf_fft[2 * k]     *= bin_scale;
+        buf_fft[2 * k + 1] *= bin_scale;
+      );
+      k += 1;
+    );
+
+    fft_ipermute(buf_fft, half_N);
+    ifft_real(buf_fft, N);
+
+    i = 0;
+    loop(N,
+      out_ptr[i] += buf_fft[i] * buf_win[i] * scale_factor;
+      i += 1;
+    );
+
+    memcpy(in_ptr, in_ptr + hop, N - hop);
+    ch += 1;
+  );
+);
+
+// ============================================================================
+// 10-BAND TABLE / GRID GUI
+// ============================================================================
+@gfx 700 480
+gfx_clear = 0x0f172a;
+
+mouse_click    = (mouse_cap & 1) && !last_mouse_cap;
+mouse_down     = (mouse_cap & 1);
+last_mouse_cap = mouse_cap & 1;
+
+// Top Header
+gfx_set(0.22, 0.74, 0.97, 1);
+gfx_setfont(1, "Arial", 14, 'b');
+gfx_x = 20; gfx_y = 12;
+gfx_drawstr("STFT PARAMETRIC FFT FILTER");
+
+// GUI Interactive Preset Dropdown Button
+btn_pre_hover = (mouse_x >= 240 && mouse_x <= 470 && mouse_y >= 10 && mouse_y <= 30);
+(btn_pre_hover && mouse_click) ? (
+  menu_choice = gfx_showmenu("User / Manual Setting|1. Default Clean Multi-Notch|2. Vocal Clarity & Mud Tamer|3. 50/60Hz Mains Hum + Harmonics|4. Sub & Air Split Pass (Modern EQ)|5. Telephone / Narrow Lo-Fi Voice|6. Acoustic Guitar Anti-Resonance|7. Phase-Split Spatial Decorrelator|8. Cymbal / Top-End De-Harsh|9. 10-Band Graphic Pass Array|10. 10-Band Surgical Multi-Notch Array");
+  menu_choice > 0 ? (
+    slider1 = menu_choice - 1;
+    slider_automate(slider1);
+    preset_idx = slider1;
+    preset_idx > 0 ? apply_preset_10band(preset_idx);
+  );
+);
+
+gfx_set(0.16, 0.22, 0.32, 1);
+gfx_rect(240, 10, 230, 20, 1);
+gfx_set(btn_pre_hover ? 0.38 : 0.24, 0.5, 0.65, 1);
+gfx_rect(240, 10, 230, 20, 0);
+
+gfx_setfont(1, "Arial", 10, 'b');
+gfx_set(0.9, 0.95, 1, 1);
+gfx_x = 246; gfx_y = 13;
+gfx_drawstr("PRESET: ");
+preset_idx == 0 ? gfx_drawstr("Manual / Custom") :
+preset_idx == 1 ? gfx_drawstr("1. Clean Multi-Notch") :
+preset_idx == 2 ? gfx_drawstr("2. Vocal Mud Tamer") :
+preset_idx == 3 ? gfx_drawstr("3. Mains Hum + Harm") :
+preset_idx == 4 ? gfx_drawstr("4. Sub & Air Pass") :
+preset_idx == 5 ? gfx_drawstr("5. Lo-Fi Telephone") :
+preset_idx == 6 ? gfx_drawstr("6. Acoustic Anti-Res") :
+preset_idx == 7 ? gfx_drawstr("7. Phase Spatializer") :
+preset_idx == 8 ? gfx_drawstr("8. Cymbal De-Harsh") :
+preset_idx == 9 ? gfx_drawstr("9. Graphic Pass Array") :
+gfx_drawstr("10. Surgical Notch Array");
+
+// Alt Polarity Badge
+btn_pol_hover = (mouse_x >= 490 && mouse_x <= 680 && mouse_y >= 10 && mouse_y <= 30);
+(btn_pol_hover && mouse_click) ? (
+  invert_alt = !invert_alt;
+  slider3 = invert_alt;
+  slider_automate(slider3);
+);
+
+gfx_x = 490; gfx_y = 13;
+invert_alt ? (
+  gfx_set(0.85, 0.45, 0.95, btn_pol_hover ? 0.8 : 1);
+  gfx_drawstr("[ 180° ALT POLARITY ON ]");
+) : (
+  gfx_set(0.35, 0.42, 0.5, btn_pol_hover ? 0.8 : 1);
+  gfx_drawstr("[ NORMAL POLARITY ]");
+);
+
+// Spectrum Preview
+vis_x = 20;  vis_y = 44;
+vis_w = 660; vis_h = 75;
+
+gfx_set(0.12, 0.16, 0.23, 1);
+gfx_rect(vis_x, vis_y, vis_w, vis_h, 1);
+gfx_set(0.22, 0.28, 0.38, 1);
+gfx_rect(vis_x, vis_y, vis_w, vis_h, 0);
+
+min_f_log = log(20);
+max_f_log = log(24000);
+scale_log = vis_w / (max_f_log - min_f_log);
+
+bi = 0;
+loop(10,
+  band_en[bi] ? (
+    f1 = clean_lo[bi];
+    f2 = clean_hi[bi];
+
+    x1 = vis_x + (log(max(20, f1)) - min_f_log) * scale_log;
+    x2 = vis_x + (log(min(24000, f2)) - min_f_log) * scale_log;
+    x1 = min(max(vis_x, x1), vis_x + vis_w);
+    x2 = min(max(vis_x, x2), vis_x + vis_w);
+    bw = max(2, x2 - x1);
+
+    is_odd = (bi & 1) && invert_alt;
+
+    is_odd ? (
+      gfx_set(0.85, 0.35, 0.95, 0.45);
+      gfx_rect(x1, vis_y, bw, vis_h, 1);
+      gfx_set(0.85, 0.35, 0.95, 0.9);
+      gfx_rect(x1, vis_y, bw, vis_h, 0);
+    ) : band_mode[bi] == 0 ? (
+      gfx_set(0.95, 0.35, 0.35, 0.4);
+      gfx_rect(x1, vis_y, bw, vis_h, 1);
+      gfx_set(0.95, 0.35, 0.35, 0.85);
+      gfx_rect(x1, vis_y, bw, vis_h, 0);
+    ) : (
+      gfx_set(0.2, 0.75, 0.95, 0.4);
+      gfx_rect(x1, vis_y, bw, vis_h, 1);
+      gfx_set(0.2, 0.75, 0.95, 0.85);
+      gfx_rect(x1, vis_y, bw, vis_h, 0);
+    );
+
+    bw >= 16 ? (
+      gfx_setfont(1, "Arial", 9, 'b');
+      gfx_set(1, 1, 1, 0.9);
+      gfx_x = x1 + 2; gfx_y = vis_y + 3;
+      gfx_drawstr("B"); gfx_drawnumber(bi + 1, 0);
+    );
+  );
+  bi += 1;
+);
+
+// Full 10-Band Table Grid
+tbl_x = 20; tbl_y = 126; tbl_w = 660; row_h = 32;
+
+gfx_set(0.18, 0.22, 0.30, 1);
+gfx_rect(tbl_x, tbl_y, tbl_w, 24, 1);
+gfx_set(0.3, 0.38, 0.5, 1);
+gfx_rect(tbl_x, tbl_y, tbl_w, 24, 0);
+
+gfx_setfont(1, "Arial", 10, 'b');
+gfx_set(0.85, 0.9, 0.98, 1);
+gfx_x = tbl_x + 8;   gfx_y = tbl_y + 5; gfx_drawstr("BAND");
+gfx_x = tbl_x + 55;  gfx_y = tbl_y + 5; gfx_drawstr("STATUS");
+gfx_x = tbl_x + 135; gfx_y = tbl_y + 5; gfx_drawstr("FILTER MODE");
+gfx_x = tbl_x + 245; gfx_y = tbl_y + 5; gfx_drawstr("START / LOW (Hz)");
+gfx_x = tbl_x + 435; gfx_y = tbl_y + 5; gfx_drawstr("END / HIGH (Hz)");
+gfx_x = tbl_x + 605; gfx_y = tbl_y + 5; gfx_drawstr("SPAN");
+
+!mouse_down ? drag_band = -1;
+(drag_band >= 0) ? (
+  dx = mouse_x - drag_start_x;
+  multiplier = (mouse_cap & 8) ? 1 : 15;
+  new_val = max(10, min(24000, floor(drag_start_val + dx * multiplier)));
+  drag_field == 0 ? (
+    slider(6 + drag_band * 4) = new_val;
+    slider_automate(slider(6 + drag_band * 4));
+  ) : (
+    slider(7 + drag_band * 4) = new_val;
+    slider_automate(slider(7 + drag_band * 4));
+  );
+  slider1 = 0; slider_automate(slider1); preset_idx = 0;
+  sync_sliders();
+);
+
+bi = 0;
+loop(10,
+  ry = tbl_y + 26 + bi * row_h;
+
+  bi % 2 == 0 ? gfx_set(0.12, 0.16, 0.23, 1) : gfx_set(0.09, 0.13, 0.19, 1);
+  gfx_rect(tbl_x, ry, tbl_w, row_h - 2, 1);
+  gfx_set(0.18, 0.22, 0.32, 1);
+  gfx_rect(tbl_x, ry, tbl_w, row_h - 2, 0);
+
+  gfx_setfont(1, "Arial", 10, 'b');
+  gfx_set(0.7, 0.78, 0.88, 1);
+  gfx_x = tbl_x + 12; gfx_y = ry + 8;
+  gfx_drawstr("B"); gfx_drawnumber(bi + 1, 0);
+
+  btn_en_hover = (mouse_x >= tbl_x + 50 && mouse_x <= tbl_x + 115 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  (btn_en_hover && mouse_click) ? (
+    s_idx = 4 + bi * 4;
+    slider(s_idx) = !slider(s_idx);
+    slider_automate(slider(s_idx));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  band_en[bi] ? (
+    gfx_set(0.2, 0.75, 0.5, btn_en_hover ? 0.8 : 1);
+    gfx_rect(tbl_x + 50, ry + 4, 65, row_h - 10, 1);
+    gfx_set(0.05, 0.08, 0.12, 1);
+    gfx_x = tbl_x + 58; gfx_y = ry + 8; gfx_drawstr("ACTIVE");
+  ) : (
+    gfx_set(0.22, 0.28, 0.38, btn_en_hover ? 0.8 : 1);
+    gfx_rect(tbl_x + 50, ry + 4, 65, row_h - 10, 1);
+    gfx_set(0.5, 0.58, 0.68, 1);
+    gfx_x = tbl_x + 70; gfx_y = ry + 8; gfx_drawstr("OFF");
+  );
+
+  btn_mode_hover = (mouse_x >= tbl_x + 125 && mouse_x <= tbl_x + 225 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  (btn_mode_hover && mouse_click && band_en[bi]) ? (
+    s_idx = 5 + bi * 4;
+    slider(s_idx) = !slider(s_idx);
+    slider_automate(slider(s_idx));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  band_en[bi] ? (
+    band_mode[bi] == 0 ? (
+      gfx_set(0.95, 0.35, 0.35, btn_mode_hover ? 0.8 : 1);
+      gfx_rect(tbl_x + 125, ry + 4, 100, row_h - 10, 1);
+      gfx_set(0.05, 0.08, 0.12, 1);
+      gfx_x = tbl_x + 138; gfx_y = ry + 8; gfx_drawstr("NOTCH (OUT)");
+    ) : (
+      gfx_set(0.2, 0.75, 0.95, btn_mode_hover ? 0.8 : 1);
+      gfx_rect(tbl_x + 125, ry + 4, 100, row_h - 10, 1);
+      gfx_set(0.05, 0.08, 0.12, 1);
+      gfx_x = tbl_x + 142; gfx_y = ry + 8; gfx_drawstr("PASS (IN)");
+    );
+  ) : (
+    gfx_set(0.16, 0.20, 0.28, 1);
+    gfx_rect(tbl_x + 125, ry + 4, 100, row_h - 10, 1);
+    gfx_set(0.38, 0.45, 0.55, 1);
+    gfx_x = tbl_x + 150; gfx_y = ry + 8; gfx_drawstr("BYPASS");
+  );
+
+  btn_lo_dn = (mouse_x >= tbl_x + 235 && mouse_x <= tbl_x + 253 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  btn_lo_up = (mouse_x >= tbl_x + 395 && mouse_x <= tbl_x + 413 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  val_lo_box = (mouse_x >= tbl_x + 255 && mouse_x <= tbl_x + 393 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+
+  (btn_lo_dn && mouse_click) ? (
+    slider(6 + bi * 4) = max(10, slider(6 + bi * 4) - 50);
+    slider_automate(slider(6 + bi * 4));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  (btn_lo_up && mouse_click) ? (
+    slider(6 + bi * 4) = min(24000, slider(6 + bi * 4) + 50);
+    slider_automate(slider(6 + bi * 4));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  (val_lo_box && mouse_click) ? (
+    drag_band = bi; drag_field = 0; drag_start_x = mouse_x; drag_start_val = slider(6 + bi * 4);
+  );
+
+  gfx_set(0.2, 0.25, 0.35, 1);
+  gfx_rect(tbl_x + 235, ry + 4, 18, row_h - 10, 1);
+  gfx_rect(tbl_x + 395, ry + 4, 18, row_h - 10, 1);
+  gfx_set(1, 1, 1, 1);
+  gfx_x = tbl_x + 241; gfx_y = ry + 7; gfx_drawstr("-");
+  gfx_x = tbl_x + 400; gfx_y = ry + 7; gfx_drawstr("+");
+
+  gfx_set(0.14, 0.18, 0.26, 1);
+  gfx_rect(tbl_x + 255, ry + 4, 138, row_h - 10, 1);
+  gfx_set(val_lo_box ? 0.3 : 0.2, 0.35, 0.5, 1);
+  gfx_rect(tbl_x + 255, ry + 4, 138, row_h - 10, 0);
+
+  gfx_set(band_en[bi] ? 0.95 : 0.5, band_en[bi] ? 0.95 : 0.55, band_en[bi] ? 1 : 0.65, 1);
+  gfx_x = tbl_x + 270; gfx_y = ry + 8;
+  gfx_drawnumber(clean_lo[bi], 0); gfx_drawstr(" Hz");
+
+  btn_hi_dn = (mouse_x >= tbl_x + 425 && mouse_x <= tbl_x + 443 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  btn_hi_up = (mouse_x >= tbl_x + 585 && mouse_x <= tbl_x + 603 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+  val_hi_box = (mouse_x >= tbl_x + 445 && mouse_x <= tbl_x + 583 && mouse_y >= ry + 4 && mouse_y <= ry + row_h - 6);
+
+  (btn_hi_dn && mouse_click) ? (
+    slider(7 + bi * 4) = max(10, slider(7 + bi * 4) - 50);
+    slider_automate(slider(7 + bi * 4));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  (btn_hi_up && mouse_click) ? (
+    slider(7 + bi * 4) = min(24000, slider(7 + bi * 4) + 50);
+    slider_automate(slider(7 + bi * 4));
+    slider1 = 0; slider_automate(slider1); preset_idx = 0;
+    sync_sliders();
+  );
+  (val_hi_box && mouse_click) ? (
+    drag_band = bi; drag_field = 1; drag_start_x = mouse_x; drag_start_val = slider(7 + bi * 4);
+  );
+
+  gfx_set(0.2, 0.25, 0.35, 1);
+  gfx_rect(tbl_x + 425, ry + 4, 18, row_h - 10, 1);
+  gfx_rect(tbl_x + 585, ry + 4, 18, row_h - 10, 1);
+  gfx_set(1, 1, 1, 1);
+  gfx_x = tbl_x + 431; gfx_y = ry + 7; gfx_drawstr("-");
+  gfx_x = tbl_x + 590; gfx_y = ry + 7; gfx_drawstr("+");
+
+  gfx_set(0.14, 0.18, 0.26, 1);
+  gfx_rect(tbl_x + 445, ry + 4, 138, row_h - 10, 1);
+  gfx_set(val_hi_box ? 0.3 : 0.2, 0.35, 0.5, 1);
+  gfx_rect(tbl_x + 445, ry + 4, 138, row_h - 10, 0);
+
+  gfx_set(band_en[bi] ? 0.95 : 0.5, band_en[bi] ? 0.95 : 0.55, band_en[bi] ? 1 : 0.65, 1);
+  gfx_x = tbl_x + 460; gfx_y = ry + 8;
+  gfx_drawnumber(clean_hi[bi], 0); gfx_drawstr(" Hz");
+
+  gfx_setfont(1, "Arial", 9);
+  gfx_set(0.5, 0.58, 0.68, 1);
+  gfx_x = tbl_x + 610; gfx_y = ry + 8;
+  band_en[bi] ? (
+    gfx_drawnumber(clean_hi[bi] - clean_lo[bi], 0);
+    gfx_drawstr(" Hz");
+  ) : (
+    gfx_drawstr("-");
+  );
+
+  bi += 1;
+);
